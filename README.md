@@ -19,7 +19,7 @@ AMOCPlaSim/
 ├── scripts/
 │   ├── compute_box_salinity.py        # Build box-mean salinity NetCDFs
 │   ├── extract_amoc_strength.py       # Build AMOC-strength sidecar from Zenodo data
-│   ├── plasim_edge_analysis.jl        # Compute resilience metrics and diagnostics
+│   ├── plasim_edge_analysis.jl        # Compute resilience metrics and summaries
 │   ├── plasim_export_paper_data.jl    # Export CSVs for paper plotting
 │   ├── plotting_paper.py              # Paper figure from exported CSVs
 │   └── regions.py                     # Vendored PlaRegion basin masks
@@ -34,8 +34,7 @@ AMOCPlaSim/
 │       ├── amoc_strength_timeseries.nc
 │       └── plasimelancholia_*.etc.nc  # Generated deep-box salinity NetCDFs
 └── plots/
-    ├── plasim_paper.png
-    └── plasim_*.png
+    └── plasim_paper.png
 ```
 
 ## Current Reduction
@@ -110,7 +109,10 @@ Computes the PlaSim resilience diagnostics for 285 ppm and 360 ppm:
   ellipses, measured along the line joining their centres,
 - local variability and local resilience from the AMOC-on and AMOC-off
   equilibrium covariance matrices,
-- metrics CSV, `resilience_summaries.jld2`, and five diagnostic plots.
+- metrics CSV and `resilience_summaries.jld2`.
+
+The analysis keeps the paper-facing metrics and intermediate summaries;
+standalone diagnostic plots have been removed from the workflow.
 
 The start of each edge-state equilibrium run is trimmed before computing the
 edge mean/covariance: 4 years at 285 ppm and 60 years at 360 ppm.
@@ -129,7 +131,10 @@ sense above.
 
 ### `plotting_paper.py`
 
-Reads the exported CSVs and writes `plots/plasim_paper.png`.
+Reads the exported CSVs and writes `plots/plasim_paper.png`. The same image is
+also copied to `../paper/figures/plasim_paper.png`, so the paper repository can
+compile independently in Overleaf. Set `AMOC_PAPER_DIR` to the paper repository
+directory when it is checked out elsewhere.
 
 ## Usage
 
@@ -154,12 +159,8 @@ Julia dependencies are listed in `Project.toml`; instantiate with:
 using Pkg; Pkg.instantiate()
 ```
 
-Both Julia analysis scripts also load `CSV`, which is not yet listed in
-`Project.toml`; add it with `Pkg.add("CSV")` unless it is in your default
-environment.
-
 Python requires `numpy`, `matplotlib`, `pandas`, `xarray`, and `netCDF4`.
-`plotting_paper.py` also imports `../amoc_plot_style.py` from the parent
-AMOCResilience repository.
+`plotting_paper.py` also imports `../amoc_plot_style.py` and
+`../paper_figures.py` from the parent AMOCResilience repository.
 `compute_box_salinity.py` also needs the PlaSim grid files referenced by
 `GRID_DIR` for the vendored `scripts/regions.py` mask helper.

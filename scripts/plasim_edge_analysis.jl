@@ -10,10 +10,7 @@ For each CO2 level the script:
   3. Loads attractor positions from converged `_on.etc.nc` / `_off.etc.nc` files.
   4. Loads the edge-state position from the converged `_ed.etc.nc` file.
   5. Computes convergence times and edge-to-attractor distances.
-  6. Produces three figures:
-       Fig 1 — Scatter in the selected two-dimensional salinity space
-       Fig 2 — Bar chart of mean convergence times (on vs off, CO2 comparison)
-       Fig 3 — Bar chart of mean edge-to-attractor distances
+  6. Saves summaries and paper-facing resilience metrics for the synthesis figure.
 
 Run from the project root:
     julia --project scripts/plasim_edge_analysis.jl
@@ -27,7 +24,6 @@ using DrWatson
 include(srcdir("plasim_utils.jl"))
 
 using DataFrames
-using CairoMakie
 using Statistics
 using LinearAlgebra
 using CSV
@@ -43,9 +39,6 @@ const DATA_DIR = datadir("custom_readouts")
 # salt_na   = North Atlantic, 35N-80N, 0-1000 m
 # salt_trop = Tropical Atlantic, 35S-35N, 0-500 m
 const VARIABLE_NAMES = ["salt_na", "salt_trop"]
-const AXIS_LABELS = ["North Atlantic salinity (psu, 0-1000 m)",
-                     "Tropical salinity (psu, 0-500 m)",
-                     ""]
 const ON_IS_LOW = false   # AMOC-on has the higher North Atlantic box salinity
 
 # AMOC strength (a physical, reduction-independent diagnostic) is stored in the
@@ -70,7 +63,7 @@ const EPSILON_OFF = 0.2   # threshold for AMOC-off trajectories
 # estimation — attractor positions come from the dedicated equilibrium files)
 const FINAL_FRACTION = 0.1
 
-# Number of standard deviations for Gaussian ellipse plots and ellipse-based metrics
+# Number of standard deviations for ellipse-based metrics
 const ELLIPSE_SIGMA = 4
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -121,13 +114,7 @@ att_off_285 = load_plasim_state_mean(
 attractors_285 = Dict{Int, Vector{Float64}}(1 => att_on_285, 2 => att_off_285)
 # edge_285 (mean) and edge_cov_285 are computed from the trimmed edge trajectory below.
 
-# Full time series for the equilibrium runs (used for trajectory plots)
-ts_on_285  = load_plasim_state_timeseries(
-    joinpath(DATA_DIR, "plasimelancholia_$(CO2_LABEL_PREINDUSTRIAL)_on.etc.nc"),
-    VARIABLE_NAMES)
-ts_off_285 = load_plasim_state_timeseries(
-    joinpath(DATA_DIR, "plasimelancholia_$(CO2_LABEL_PREINDUSTRIAL)_of.etc.nc"),
-    VARIABLE_NAMES)
+# Full edge-state time series for the trimmed mean and covariance.
 ts_ed_285  = load_plasim_state_timeseries(
     joinpath(DATA_DIR, "plasimelancholia_$(CO2_LABEL_PREINDUSTRIAL)_ed.etc.nc"),
     VARIABLE_NAMES)
@@ -142,13 +129,7 @@ att_off_360 = load_plasim_state_mean(
 attractors_360 = Dict{Int, Vector{Float64}}(1 => att_on_360, 2 => att_off_360)
 # edge_360 (mean) and edge_cov_360 are computed from the trimmed edge trajectory below.
 
-# Full time series for the equilibrium runs (used for trajectory plots)
-ts_on_360  = load_plasim_state_timeseries(
-    joinpath(DATA_DIR, "plasimelancholia_$(CO2_LABEL_CURRENT)_on.etc.nc"),
-    VARIABLE_NAMES)
-ts_off_360 = load_plasim_state_timeseries(
-    joinpath(DATA_DIR, "plasimelancholia_$(CO2_LABEL_CURRENT)_of.etc.nc"),
-    VARIABLE_NAMES)
+# Full edge-state time series for the trimmed mean and covariance.
 ts_ed_360  = load_plasim_state_timeseries(
     joinpath(DATA_DIR, "plasimelancholia_$(CO2_LABEL_CURRENT)_ed.etc.nc"),
     VARIABLE_NAMES)
@@ -239,251 +220,6 @@ for (label, s) in [("285 ppm", summary_285), ("360 ppm", summary_360)]
     println("  Mean edge→attractor dist (off) : $(round(s.mean_dist_off; digits=4))")
     println()
 end
-
-ids_285 = summary_285.trajectory_ids
-ids_360 = summary_360.trajectory_ids
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Figure 1: Trajectory scatter in selected salinity-coordinate space
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Build per-trajectory time series for plotting
-function traj_x1x2(df::DataFrame, tid::Int)
-    sub = sort(filter(r -> r.trajectory_id == tid, df), :time)
-    return sub.x1, sub.x2
-end
-
-# Return a Bool mask selecting rows of a time-series matrix that have no NaN
-valid_rows(ts::Matrix) = [!any(isnan, ts[t, :]) for t in axes(ts, 1)]
-
-# Return (x, y) points tracing the n-sigma contour of a 2D Gaussian fitted to ts[:,dim1] and ts[:,dim2]
-function gaussian_ellipse_points(ts::Matrix, dim1::Int = 1, dim2::Int = 2; n = 120, sigma = 1)
-    valid = [!any(isnan, ts[t, :]) for t in axes(ts, 1)]
-    data  = ts[valid, [dim1, dim2]]
-    μ     = vec(mean(data, dims = 1))
-    C     = cov(data)
-    vals, vecs = eigen(Symmetric(C))
-    vals  = max.(vals, 0.0)   # guard against tiny negative floats
-    θ     = LinRange(0, 2π, n + 1)
-    # unit circle scaled by sigma * sqrt(eigenvalues), then rotated to data frame
-    pts   = vecs * (sigma .* sqrt.(vals) .* [cos.(θ)'; sin.(θ)'])
-    return μ[1] .+ pts[1, :], μ[2] .+ pts[2, :]
-end
-
-
-col_on  = :steelblue
-col_off = :firebrick
-col_edge = :black
-
-fig1 = Figure(size = (1400, 600))
-
-for (col_idx, (label, df_plot, summary, edge_st, ids, ts_on, ts_off, ts_ed)) in enumerate([
-    ("285 ppm (pre-industrial)", df_285, summary_285, edge_285, ids_285, ts_on_285, ts_off_285, ts_ed_285),
-    ("360 ppm (current CO₂)",   df_360, summary_360, edge_360, ids_360, ts_on_360, ts_off_360, ts_ed_360),
-])
-    ax = Axis(fig1[1, col_idx];
-        xlabel    = AXIS_LABELS[1],
-        ylabel    = AXIS_LABELS[2],
-        title     = label,
-        titlesize = 13,
-    )
-
-    # Plot each trajectory — solid for converged, dashed+faint for unconverged
-    for (j, tid) in enumerate(ids)
-        lbl       = summary.attractor_labels[j]
-        c         = lbl == 1 ? col_on : col_off
-        did_conv  = summary.converged[tid]
-        x1, x2   = traj_x1x2(df_plot, tid)
-        if did_conv
-            lines!(ax, x1, x2; color = (c, 0.6), linewidth = 1.2, linestyle = :solid)
-        else
-            lines!(ax, x1, x2; color = (c, 0.2), linewidth = 0.7, linestyle = :dash)
-        end
-    end
-
-    # Overlay attractor mean positions and 1σ Gaussian ellipses
-    att_on  = summary.attractors[1]
-    att_off = summary.attractors[2]
-    scatter!(ax, [att_on[1]],  [att_on[2]];  color = col_on,  marker = :star5, markersize = 18,
-             label = "AMOC-on attractor")
-    scatter!(ax, [att_off[1]], [att_off[2]]; color = col_off, marker = :star5, markersize = 18,
-             label = "AMOC-off attractor")
-
-    ex_on,  ey_on  = gaussian_ellipse_points(ts_on,  1, 2; sigma = ELLIPSE_SIGMA)
-    ex_off, ey_off = gaussian_ellipse_points(ts_off, 1, 2; sigma = ELLIPSE_SIGMA)
-    ex_ed,  ey_ed  = gaussian_ellipse_points(ts_ed,  1, 2; sigma = ELLIPSE_SIGMA)
-    lines!(ax, ex_on,  ey_on;  color = (col_on,  0.8), linewidth = 1.4, linestyle = :dot,
-           label = "$(ELLIPSE_SIGMA)σ AMOC-on")
-    lines!(ax, ex_off, ey_off; color = (col_off, 0.8), linewidth = 1.4, linestyle = :dot,
-           label = "$(ELLIPSE_SIGMA)σ AMOC-off")
-    lines!(ax, ex_ed,  ey_ed;  color = (col_edge, 0.8), linewidth = 1.4, linestyle = :dot,
-           label = "$(ELLIPSE_SIGMA)σ edge")
-
-    # Overlay edge state (single converged position from _ed.etc.nc)
-    scatter!(ax, [edge_st[1]], [edge_st[2]];
-             color = col_edge, marker = :diamond, markersize = 14,
-             label = "Edge state")
-
-    axislegend(ax; position = :rt, labelsize = 10)
-end
-
-# Add a manual legend for trajectory colors and convergence status
-Legend(fig1[1, 3],
-    [
-        LineElement(color = col_on,  linestyle = :solid, linewidth = 1.2),
-        LineElement(color = col_off, linestyle = :solid, linewidth = 1.2),
-        LineElement(color = :gray40, linestyle = :dash,  linewidth = 0.7),
-    ],
-    ["AMOC-on (converged)", "AMOC-off (converged)", "Not converged"],
-    "Trajectory type",
-    labelsize = 11,
-)
-
-fig1_path = plotsdir("plasim_trajectories_scatter.png")
-wsave(fig1_path, fig1)
-@info "Figure 1 saved to: $fig1_path"
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Figure 1c: Equilibrium runs in selected salinity-coordinate space
-# ─────────────────────────────────────────────────────────────────────────────
-
-fig1c = Figure(size = (1400, 600))
-
-for (col_idx, (label, ts_on, ts_off, ts_ed, summary, edge_st)) in enumerate([
-    ("285 ppm (pre-industrial)", ts_on_285, ts_off_285, ts_ed_285, summary_285, edge_285),
-    ("360 ppm (current CO₂)",   ts_on_360, ts_off_360, ts_ed_360, summary_360, edge_360),
-])
-    ax = Axis(fig1c[1, col_idx];
-        xlabel    = AXIS_LABELS[1],
-        ylabel    = AXIS_LABELS[2],
-        title     = label,
-        titlesize = 13,
-    )
-
-    vm_on  = valid_rows(ts_on)
-    vm_off = valid_rows(ts_off)
-    vm_ed  = valid_rows(ts_ed)
-    lines!(ax, ts_on[vm_on, 1],  ts_on[vm_on, 2];
-           color = (col_on,  0.7), linewidth = 1.2, linestyle = :solid, label = "AMOC-on eq. run")
-    lines!(ax, ts_off[vm_off, 1], ts_off[vm_off, 2];
-           color = (col_off, 0.7), linewidth = 1.2, linestyle = :solid, label = "AMOC-off eq. run")
-    lines!(ax, ts_ed[vm_ed, 1],  ts_ed[vm_ed, 2];
-           color = (col_edge, 0.6), linewidth = 1.0, linestyle = :solid, label = "Edge eq. run")
-
-    att_on  = summary.attractors[1]
-    att_off = summary.attractors[2]
-    scatter!(ax, [att_on[1]],  [att_on[2]];  color = col_on,  marker = :star5, markersize = 18,
-             label = "AMOC-on attractor")
-    scatter!(ax, [att_off[1]], [att_off[2]]; color = col_off, marker = :star5, markersize = 18,
-             label = "AMOC-off attractor")
-    scatter!(ax, [edge_st[1]], [edge_st[2]];
-             color = col_edge, marker = :diamond, markersize = 14, label = "Edge state")
-
-    ex_on,  ey_on  = gaussian_ellipse_points(ts_on,  1, 2; sigma = ELLIPSE_SIGMA)
-    ex_off, ey_off = gaussian_ellipse_points(ts_off, 1, 2; sigma = ELLIPSE_SIGMA)
-    ex_ed,  ey_ed  = gaussian_ellipse_points(ts_ed,  1, 2; sigma = ELLIPSE_SIGMA)
-    lines!(ax, ex_on,  ey_on;  color = (col_on,  0.8), linewidth = 1.4, linestyle = :dot,
-           label = "$(ELLIPSE_SIGMA)σ AMOC-on")
-    lines!(ax, ex_off, ey_off; color = (col_off, 0.8), linewidth = 1.4, linestyle = :dot,
-           label = "$(ELLIPSE_SIGMA)σ AMOC-off")
-    lines!(ax, ex_ed,  ey_ed;  color = (col_edge, 0.8), linewidth = 1.4, linestyle = :dot,
-           label = "$(ELLIPSE_SIGMA)σ edge")
-
-    axislegend(ax; position = :rt, labelsize = 10)
-end
-
-Legend(fig1c[1, 3],
-    [
-        LineElement(color = col_on,   linestyle = :solid, linewidth = 1.2),
-        LineElement(color = col_off,  linestyle = :solid, linewidth = 1.2),
-        LineElement(color = col_edge, linestyle = :solid, linewidth = 1.0),
-    ],
-    ["AMOC-on eq. run", "AMOC-off eq. run", "Edge eq. run"],
-    "Equilibrium run",
-    labelsize = 11,
-)
-
-fig1c_path = plotsdir("plasim_equilibrium_scatter.png")
-wsave(fig1c_path, fig1c)
-@info "Figure 1c saved to: $fig1c_path"
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Figure 2: Bar chart — mean convergence times
-# ─────────────────────────────────────────────────────────────────────────────
-
-fig2 = Figure(size = (700, 500))
-ax2  = Axis(fig2[1, 1];
-    xlabel    = "",
-    ylabel    = "Mean convergence time (yr)",
-    title     = "Mean convergence times by CO₂ level",
-    titlesize = 14,
-)
-
-categories  = ["AMOC-on\n285 ppm", "AMOC-off\n285 ppm",
-               "AMOC-on\n360 ppm", "AMOC-off\n360 ppm"]
-conv_values = [
-    summary_285.mean_conv_time_on,
-    summary_285.mean_conv_time_off,
-    summary_360.mean_conv_time_on,
-    summary_360.mean_conv_time_off,
-]
-bar_colors = [col_on, col_off, col_on, col_off]
-bar_alpha   = [1.0, 1.0, 0.55, 0.55]  # darker for 285 ppm
-
-barplot!(ax2, 1:4, conv_values;
-    color = [(c, a) for (c, a) in zip(bar_colors, bar_alpha)],
-    width = 0.6,
-)
-
-# x-axis tick labels
-ax2.xticks = (1:4, categories)
-
-# Legend: shade for CO2 level
-Legend(fig2[1, 2],
-    [PolyElement(color = :gray50), PolyElement(color = :gray80)],
-    ["285 ppm", "360 ppm"],
-    "CO₂ level",
-)
-
-fig2_path = plotsdir("plasim_convergence_times_bar.png")
-wsave(fig2_path, fig2)
-@info "Figure 2 saved to: $fig2_path"
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Figure 3: Bar chart — mean edge-to-attractor distances
-# ─────────────────────────────────────────────────────────────────────────────
-
-fig3 = Figure(size = (700, 500))
-ax3  = Axis(fig3[1, 1];
-    xlabel    = "",
-    ylabel    = "Mean edge→attractor distance (psu)",
-    title     = "Edge-state distance to attractor by CO₂ level",
-    titlesize = 14,
-)
-
-dist_values = [
-    summary_285.mean_dist_on,
-    summary_285.mean_dist_off,
-    summary_360.mean_dist_on,
-    summary_360.mean_dist_off,
-]
-
-barplot!(ax3, 1:4, dist_values;
-    color = [(c, a) for (c, a) in zip(bar_colors, bar_alpha)],
-    width = 0.6,
-)
-
-ax3.xticks = (1:4, categories)
-
-Legend(fig3[1, 2],
-    [PolyElement(color = :gray50), PolyElement(color = :gray80)],
-    ["285 ppm", "360 ppm"],
-    "CO₂ level",
-)
-
-fig3_path = plotsdir("plasim_edge_distances_bar.png")
-wsave(fig3_path, fig3)
-@info "Figure 3 saved to: $fig3_path"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Save processed results
@@ -576,61 +312,3 @@ for (lbl, von, voff) in [
     end
     println()
 end
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Figure 4: Local variability comparison (on vs off, 285 vs 360 ppm)
-# ─────────────────────────────────────────────────────────────────────────────
-
-var_measure_labels = [
-    "Total variance",
-    "Dominant variance",
-    "Mean dist from μ",
-    "Mean lag-1 AC",
-    "Mean AC time (yr)",
-]
-var_measure_getters = [
-    v -> v.total_variance,
-    v -> v.dominant_variance,
-    v -> v.mean_dist,
-    v -> v.mean_lag1_autocorr,
-    v -> v.mean_ac_time,
-]
-
-fig4 = Figure(size = (1000, 300 * length(var_measure_labels)))
-
-for (row, (mlabel, getter)) in enumerate(zip(var_measure_labels, var_measure_getters))
-    ax4 = Axis(fig4[row, 1];
-        ylabel             = mlabel,
-        xticklabelsvisible = row == length(var_measure_labels),
-        xlabel             = row == length(var_measure_labels) ? "" : "",
-    )
-
-    vals = [getter(var_on_285), getter(var_off_285), getter(var_on_360), getter(var_off_360)]
-    barplot!(ax4, 1:4, vals;
-        color = [(c, a) for (c, a) in zip(bar_colors, bar_alpha)],
-        width = 0.6,
-    )
-    ax4.xticks = (1:4, categories)
-end
-
-Legend(fig4[1, 2],
-    [PolyElement(color = col_on), PolyElement(color = col_off)],
-    ["AMOC-on", "AMOC-off"],
-    "State",
-)
-Legend(fig4[2, 2],
-    [PolyElement(color = (col_on, 1.0)), PolyElement(color = (col_on, 0.55))],
-    ["285 ppm", "360 ppm"],
-    "CO₂ level",
-)
-
-fig4_path = plotsdir("plasim_local_variability.png")
-wsave(fig4_path, fig4)
-@info "Figure 4 saved to: $fig4_path"
-
-# Display figures if running interactively
-display(fig1)
-display(fig1c)
-display(fig2)
-display(fig3)
-display(fig4)

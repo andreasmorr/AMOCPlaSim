@@ -1,5 +1,10 @@
+# Local environment and OS files
+.DS_Store
+Manifest.toml
+
 # Legacy large reduced-coordinate source NetCDF files
 data/results/plasimelancholia_*.etc.nc
 
 # Python bytecode
 __pycache__/
+*.pyc

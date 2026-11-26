@@ -7,7 +7,7 @@ Reads CSV files exported by plasim_export_paper_data.jl:
   data/results/paper/ellipses_{285ppm,360ppm}.csv
   data/results/paper/state_means_{285ppm,360ppm}.csv
 
-Output: plots/plasim_paper.png
+Outputs: plots/plasim_paper.png and the paper repository figures directory
 
 Run from the AMOCPlaSim directory or the project root:
     python scripts/plotting_paper.py
@@ -40,11 +40,12 @@ AXIS_Y = "Tropical salinity (psu, 0-500 m)"
 DATA_DIR = PLASIM_DIR / "data" / "results" / "paper"
 
 sys.path.insert(0, str(UMBRELLA))
+from paper_figures import publish_paper_figure
 from amoc_plot_style import (
     COL_ON, COL_OFF, COL_EDGE,
     TRAJ_COLORS,
     LW_ATTRACTOR, ALPHA_ATTRACTOR, LW_EQUIL, LS_EQUIL, ALPHA_EQUIL,
-    make_paper_figure, add_panel_label, savefig_pdf,
+    make_paper_figure, add_panel_label,
 )
 
 # ---------------------------------------------------------------------------
@@ -206,6 +207,7 @@ def main() -> None:
 
     out_path = PLOTS_DIR / "plasim_paper.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    publish_paper_figure(out_path)
     print(f"Figure saved: {out_path}")
     plt.close(fig)
 
