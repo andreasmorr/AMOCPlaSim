@@ -39,8 +39,8 @@ PLOTS_DIR  = PLASIM_DIR / "plots"
 # ---------------------------------------------------------------------------
 # Paper-data paths and labels
 # ---------------------------------------------------------------------------
-AXIS_X = "North Atlantic salinity, 0–1000 m (psu)"
-AXIS_Y = "Tropical Atlantic salinity, 0–500 m (psu)"
+AXIS_X = "North Atlantic salinity, 0–1000 m (g/kg)"
+AXIS_Y = "Tropical Atlantic salinity, 0–500 m (g/kg)"
 DATA_DIR = PLASIM_DIR / "data" / "results" / "paper"
 
 sys.path.insert(0, str(UMBRELLA))

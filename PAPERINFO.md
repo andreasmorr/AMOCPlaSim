@@ -265,8 +265,8 @@ local_resilience = 1 / (2000 * sqrt(lambda_max(C[1:2, 1:2])))
 where `C` is the local equilibrium covariance matrix in the retained salinity
 coordinates. This is a covariance-ellipse proxy, not a linear eigenvalue of the
 underlying PlaSim-LSG dynamics. `2 * sqrt(lambda_max)` is the full long axis
-of the 1-sigma ellipse in psu; the extra factor 1000 expresses it in units of
-1e-3 psu (stored as `ellipse_long_axis_1sigma`). It is computed for both
+of the 1-sigma ellipse in g/kg; the extra factor 1000 expresses it in units of
+1e-3 g/kg (stored as `ellipse_long_axis_1sigma`). It is computed for both
 AMOC-on and AMOC-off from the untrimmed equilibrium runs.
 
 No basin volume is estimated for PlaSim in the current analysis.
